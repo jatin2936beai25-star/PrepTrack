@@ -1,0 +1,67 @@
+/* Streak Heatmap Styles */
+.streak-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.streak-num {
+  font-size: 1.8rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  display: block;
+}
+
+.streak-heat-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.streak-cell {
+  background: #101217;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  padding: 12px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+
+.streak-cell:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.streak-cell span {
+  font-size: 0.72rem;
+  color: #717791;
+}
+
+.streak-cell strong {
+  font-size: 0.95rem;
+  color: #FFFFFF;
+}
+
+.streak-cell.streak-active {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.streak-cell.streak-active strong {
+  color: #FBBF24;
+}
+
+@media (max-width: 600px) {
+  .streak-stats {
+    grid-template-columns: 1fr;
+  }
+  .streak-heat-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
