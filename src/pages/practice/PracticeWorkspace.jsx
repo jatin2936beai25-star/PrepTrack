@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import Editor from '@monaco-editor/react';
@@ -11,6 +11,24 @@ import {
   selectPracticeSubmissions,
 } from '../../redux/slices/progressSlice';
 import './Practice.css';
+
+function renderFormattedText(text) {
+  if (!text) return null;
+  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return tokens.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return (
+        <code key={idx} className="ide-inline-code">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
 
 function PracticeWorkspace() {
   const { problemId } = useParams();
@@ -36,6 +54,10 @@ function PracticeWorkspace() {
 
   const [isRunning, setIsRunning] = useState(false);
   const [runReport, setRunReport] = useState(null);
+  const [consoleCollapsed, setConsoleCollapsed] = useState(false);
+  const [editorExpanded, setEditorExpanded] = useState(false);
+  const [fontSize, setFontSize] = useState(14);
+  const consoleBodyRef = useRef(null);
 
   const draftKey = `pt_code_${problem.id}_${language}`;
 
@@ -46,6 +68,12 @@ function PracticeWorkspace() {
     setSelectedCaseIndex(0);
     setBottomTab('sample');
   }, [draftKey, problem, language]);
+
+  useEffect(() => {
+    if (runReport && consoleBodyRef.current) {
+      consoleBodyRef.current.scrollTop = 0;
+    }
+  }, [runReport]);
 
   const handleCodeChange = (value) => {
     const next = value ?? '';
@@ -66,6 +94,11 @@ function PracticeWorkspace() {
 
   const handleExecute = async (mode) => {
     setIsRunning(true);
+    setConsoleCollapsed(false);
+    if (mode === 'run') {
+      setBottomTab('sample');
+      setSelectedCaseIndex(0);
+    }
     try {
       const report = await executePracticeCode({
         problem,
@@ -78,6 +111,7 @@ function PracticeWorkspace() {
       if (mode === 'submit') {
         if (report.results?.some((r) => r.isHidden && !r.passed)) {
           setBottomTab('hidden');
+          setSelectedCaseIndex(0);
         }
         dispatch(
           recordPracticeSubmission({
@@ -101,6 +135,13 @@ function PracticeWorkspace() {
   };
 
   const currentLangMeta = SUPPORTED_LANGUAGES.find((l) => l.id === language) || SUPPORTED_LANGUAGES[0];
+  const problemIndex = practiceProblems.findIndex((p) => p.id === problem.id);
+  const prevProblem = problemIndex > 0 ? practiceProblems[problemIndex - 1] : null;
+  const nextProblem =
+    problemIndex >= 0 && problemIndex < practiceProblems.length - 1
+      ? practiceProblems[problemIndex + 1]
+      : null;
+  const lineCount = useMemo(() => (code ? code.split('\n').length : 1), [code]);
   const isSolved = solvedIds.includes(problem.id);
   const submissions = allSubmissions[problem.id] || [];
 
@@ -117,13 +158,24 @@ function PracticeWorkspace() {
       <div className="ide-topbar">
         <div className="ide-topbar-left">
           <Link to="/practice" className="ide-back-link">
-            ← Problem List
+            ← Problems
           </Link>
+
+          <button
+            type="button"
+            className="ide-nav-btn"
+            disabled={isRunning || !prevProblem}
+            onClick={() => prevProblem && navigate(`/practice/${prevProblem.id}`)}
+            title={prevProblem ? `Previous: ${prevProblem.num}. ${prevProblem.title}` : 'First problem'}
+          >
+            ‹
+          </button>
 
           <select
             className="ide-select"
             aria-label="Switch problem"
             value={problem.id}
+            disabled={isRunning}
             onChange={(e) => navigate(`/practice/${e.target.value}`)}
           >
             {practiceProblems.map((p) => (
@@ -132,6 +184,16 @@ function PracticeWorkspace() {
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            className="ide-nav-btn"
+            disabled={isRunning || !nextProblem}
+            onClick={() => nextProblem && navigate(`/practice/${nextProblem.id}`)}
+            title={nextProblem ? `Next: ${nextProblem.num}. ${nextProblem.title}` : 'Last problem'}
+          >
+            ›
+          </button>
 
           {isSolved && (
             <span
@@ -154,6 +216,7 @@ function PracticeWorkspace() {
             className="ide-select"
             aria-label="Select programming language"
             value={language}
+            disabled={isRunning}
             onChange={(e) => setLanguage(e.target.value)}
           >
             {SUPPORTED_LANGUAGES.map((lang) => (
@@ -194,8 +257,9 @@ function PracticeWorkspace() {
       </div>
 
       {/* Split Workspace */}
-      <div className="ide-split">
+      <div className={`ide-split ${editorExpanded ? 'editor-expanded' : ''}`}>
         {/* Left Pane: Problem Description / Solution / Submissions */}
+        {!editorExpanded && (
         <div className="ide-pane">
           <div className="ide-tabs">
             <button
@@ -273,7 +337,7 @@ function PracticeWorkspace() {
                   </div>
                 )}
 
-                <p className="ide-desc">{problem.description}</p>
+                <p className="ide-desc">{renderFormattedText(problem.description)}</p>
 
                 {problem.examples.map((ex, idx) => (
                   <div key={idx} className="ide-example-box">
@@ -312,7 +376,7 @@ function PracticeWorkspace() {
                 <h2 className="ide-prob-title">Approach &amp; Complexity</h2>
                 <div className="ide-example-box">
                   <strong>Optimal Approach</strong>
-                  <p style={{ margin: 0, lineHeight: 1.6 }}>{problem.solutionOverview}</p>
+                  <p style={{ margin: 0, lineHeight: 1.6 }}>{renderFormattedText(problem.solutionOverview)}</p>
                 </div>
               </>
             )}
@@ -359,7 +423,34 @@ function PracticeWorkspace() {
               </>
             )}
           </div>
+
+          <div className="ide-problem-footer">
+            <button
+              type="button"
+              className="ide-pager-btn"
+              disabled={isRunning || !prevProblem}
+              onClick={() => prevProblem && navigate(`/practice/${prevProblem.id}`)}
+              title={prevProblem ? `${prevProblem.num}. ${prevProblem.title}` : 'First problem'}
+            >
+              ← Previous
+            </button>
+
+            <span className="ide-pager-count">
+              {problemIndex + 1} / {practiceProblems.length}
+            </span>
+
+            <button
+              type="button"
+              className="ide-pager-btn"
+              disabled={isRunning || !nextProblem}
+              onClick={() => nextProblem && navigate(`/practice/${nextProblem.id}`)}
+              title={nextProblem ? `${nextProblem.num}. ${nextProblem.title}` : 'Last problem'}
+            >
+              Next →
+            </button>
+          </div>
         </div>
+        )}
 
         {/* Right Column: Monaco Editor + Test Cases Console */}
         <div className="ide-right-col">
@@ -368,11 +459,40 @@ function PracticeWorkspace() {
               <span>
                 Code Editor • <strong>{currentLangMeta.label}</strong>
               </span>
-              <span>
-                {language === 'javascript'
-                  ? 'Runs locally in Browser Sandbox'
-                  : 'Runs via Piston API'}
-              </span>
+              <div className="ide-editor-tools">
+                <span>
+                  {language === 'javascript' && !import.meta.env.VITE_PISTON_API_URL
+                    ? 'Browser Sandbox'
+                    : import.meta.env.VITE_PISTON_API_URL
+                    ? 'Piston API'
+                    : 'Codapi Cloud'}
+                </span>
+                <button
+                  type="button"
+                  className="ide-collapse-btn"
+                  onClick={() => setFontSize((s) => Math.max(12, s - 1))}
+                  title="Decrease editor font size"
+                >
+                  A-
+                </button>
+                <span style={{ fontSize: '0.73rem' }}>{fontSize}px</span>
+                <button
+                  type="button"
+                  className="ide-collapse-btn"
+                  onClick={() => setFontSize((s) => Math.min(20, s + 1))}
+                  title="Increase editor font size"
+                >
+                  A+
+                </button>
+                <button
+                  type="button"
+                  className="ide-collapse-btn"
+                  onClick={() => setEditorExpanded((v) => !v)}
+                  title={editorExpanded ? 'Show problem statement' : 'Expand code editor'}
+                >
+                  {editorExpanded ? '◧ Split View' : '⛶ Full Editor'}
+                </button>
+              </div>
             </div>
 
             <div style={{ flex: 1, minHeight: 0 }}>
@@ -384,23 +504,34 @@ function PracticeWorkspace() {
                 onChange={handleCodeChange}
                 options={{
                   minimap: { enabled: false },
-                  fontSize: 14,
+                  fontSize,
                   tabSize: 2,
                   automaticLayout: true,
                   scrollBeyondLastLine: false,
-                  padding: { top: 12 },
+                  padding: { top: 12, bottom: 12 },
+                  smoothScrolling: true,
+                  cursorBlinking: 'smooth',
+                  renderLineHighlight: 'all',
+                  bracketPairColorization: { enabled: true },
+                  lineNumbersMinChars: 3,
                 }}
               />
             </div>
+
+            <div className="ide-editor-footer">
+              <span>{lineCount} lines • Spaces: 2 • Auto-saved locally</span>
+              <span>{currentLangMeta.label}</span>
+            </div>
           </div>
 
-          <div className="ide-pane ide-testcase-pane">
+          <div className={`ide-pane ide-testcase-pane ${consoleCollapsed ? 'collapsed' : ''}`}>
             <div className="ide-tabs" style={{ justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', gap: '4px' }}>
                 <button
                   type="button"
                   className={`ide-tab ${bottomTab === 'sample' ? 'active' : ''}`}
                   onClick={() => {
+                    setConsoleCollapsed(false);
                     setBottomTab('sample');
                     setSelectedCaseIndex(0);
                   }}
@@ -411,6 +542,7 @@ function PracticeWorkspace() {
                   type="button"
                   className={`ide-tab ${bottomTab === 'hidden' ? 'active' : ''}`}
                   onClick={() => {
+                    setConsoleCollapsed(false);
                     setBottomTab('hidden');
                     setSelectedCaseIndex(0);
                   }}
@@ -419,14 +551,25 @@ function PracticeWorkspace() {
                 </button>
               </div>
 
-              {runReport && (
-                <span style={{ fontSize: '0.76rem', color: 'var(--color-text-muted)' }}>
-                  Engine: {runReport.engine}
-                </span>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {runReport && (
+                  <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                    Engine: {runReport.engine}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="ide-collapse-btn"
+                  onClick={() => setConsoleCollapsed((v) => !v)}
+                  title={consoleCollapsed ? 'Expand test cases' : 'Minimize test cases'}
+                >
+                  {consoleCollapsed ? '▴ Expand' : '▾ Minimize'}
+                </button>
+              </div>
             </div>
 
-            <div className="ide-testcase-body">
+            {!consoleCollapsed && (
+            <div className="ide-testcase-body" ref={consoleBodyRef}>
               {runReport && (
                 <div
                   className={`ide-verdict-banner ${
@@ -472,30 +615,23 @@ function PracticeWorkspace() {
                     <div className="ide-io-block">{activeCase.inputDisplay}</div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    <div>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--color-text-muted)', marginBottom: '4px' }}>
-                        Expected Output
-                      </div>
-                      <div className="ide-io-block">{activeCase.expectedDisplay}</div>
+                  <div>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--color-text-muted)', marginBottom: '4px' }}>
+                      Expected Output
                     </div>
+                    <div className="ide-io-block">{activeCase.expectedDisplay}</div>
+                  </div>
 
-                    <div>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--color-text-muted)', marginBottom: '4px' }}>
-                        Your Output
-                      </div>
-                      <div
-                        className="ide-io-block"
-                        style={{
-                          borderColor: activeResult
-                            ? activeResult.passed
-                              ? 'rgba(16,185,129,0.5)'
-                              : 'rgba(239,68,68,0.5)'
-                            : undefined,
-                        }}
-                      >
-                        {activeResult ? activeResult.actualDisplay : 'Click Run or Submit to see output'}
-                      </div>
+                  <div>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--color-text-muted)', marginBottom: '4px' }}>
+                      Your Output
+                    </div>
+                    <div className="ide-io-block">
+                      {activeResult
+                        ? activeResult.actualDisplay
+                        : runReport?.error
+                        ? `${runReport.status} — see details above`
+                        : 'Click Run or Submit to see output'}
                     </div>
                   </div>
 
@@ -510,6 +646,7 @@ function PracticeWorkspace() {
                 </div>
               )}
             </div>
+            )}
           </div>
         </div>
       </div>

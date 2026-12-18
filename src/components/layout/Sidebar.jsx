@@ -141,7 +141,6 @@ function Sidebar() {
                 >
                   <span style={{ fontSize: '0.82rem' }}>🟧</span>
                   <span style={{ flex: 1 }}>LeetCode</span>
-                  <span className="sidebar-soon-tag">Soon</span>
                 </NavLink>
 
                 <NavLink
@@ -151,17 +150,6 @@ function Sidebar() {
                 >
                   <span style={{ fontSize: '0.82rem' }}>⚔️</span>
                   <span style={{ flex: 1 }}>Codeforces</span>
-                  <span className="sidebar-soon-tag">Soon</span>
-                </NavLink>
-
-                <NavLink
-                  to="/platforms/geeksforgeeks"
-                  className={({ isActive }) => `sidebar-sublink ${isActive ? 'sidebar-link-active' : ''}`}
-                  title="GeeksforGeeks Integration"
-                >
-                  <span style={{ fontSize: '0.82rem' }}>🟢</span>
-                  <span style={{ flex: 1 }}>GeeksforGeeks</span>
-                  <span className="sidebar-soon-tag">Soon</span>
                 </NavLink>
               </div>
             )}

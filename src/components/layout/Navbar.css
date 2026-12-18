@@ -59,81 +59,11 @@
   letter-spacing: 0.6px;
 }
 
-/* Search Bar (B2B SaaS Style) */
-.navbar-center {
-  flex: 1;
-  max-width: 480px;
-  margin: 0 24px;
-}
-
-.navbar-search-form {
-  position: relative;
-  display: flex;
-  align-items: center;
-  width: 100%;
-}
-
-.navbar-search-icon {
-  position: absolute;
-  left: 14px;
-  font-size: 0.85rem;
-  color: var(--color-text-subtle);
-  pointer-events: none;
-}
-
-.navbar-search-input {
-  width: 100%;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-  padding: 8px 50px 8px 36px;
-  color: var(--color-text);
-  font-size: 0.85rem;
-  font-family: inherit;
-  outline: none;
-  transition: all 0.18s ease;
-}
-
-.navbar-search-input:focus {
-  border-color: var(--color-primary);
-  background: var(--color-surface-alt);
-  box-shadow: 0 0 0 3px var(--color-primary-glow);
-}
-
-.navbar-search-input::placeholder {
-  color: var(--color-text-subtle);
-}
-
-.navbar-search-kbd {
-  position: absolute;
-  right: 12px;
-  background: var(--color-surface-alt);
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  color: var(--color-text-subtle);
-  font-size: 0.7rem;
-  font-family: monospace;
-  padding: 2px 6px;
-  line-height: 1;
-}
-
 /* Actions */
 .navbar-actions {
   display: flex;
   align-items: center;
   gap: 14px;
-}
-
-.navbar-greeting-pill {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.82rem;
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-  padding: 5px 12px;
 }
 
 .navbar-icon-btn {
@@ -240,7 +170,7 @@
 
 /* Responsive */
 @media (max-width: 900px) {
-  .navbar-center, .navbar-greeting-pill, .navbar-user-role {
+  .navbar-user-role {
     display: none;
   }
 }

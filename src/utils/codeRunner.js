@@ -1,7 +1,15 @@
 import { SUPPORTED_LANGUAGES } from '../data/practiceProblems';
 
-const PISTON_ENDPOINT =
-  import.meta.env.VITE_PISTON_API_URL || 'https://emkc.org/api/v2/piston/execute';
+const CUSTOM_PISTON_ENDPOINT = import.meta.env.VITE_PISTON_API_URL || '';
+const CODAPI_ENDPOINT =
+  import.meta.env.VITE_CODAPI_URL || 'https://api.codapi.org/v1/exec';
+
+const CODAPI_SANDBOX_MAP = {
+  python: 'python',
+  cpp: 'cpp',
+  java: 'java',
+  javascript: 'javascript',
+};
 
 /**
  * Safely normalizes values for comparison (supports order-insensitive array matching when needed).
@@ -13,6 +21,85 @@ function isEqualResult(actual, expected, normalizeOrder = false) {
     return JSON.stringify(a) === JSON.stringify(b);
   }
   return JSON.stringify(actual) === JSON.stringify(expected);
+}
+
+/**
+ * Wraps user code with the problem's test harness for the target language.
+ */
+function buildWrappedSource(problem, languageId, userCode, cases) {
+  if (languageId === 'python' && problem.buildPythonHarness) {
+    return problem.buildPythonHarness(userCode, cases);
+  }
+  if (languageId === 'cpp' && problem.buildCppHarness) {
+    return problem.buildCppHarness(userCode, cases);
+  }
+  if (languageId === 'java' && problem.buildJavaHarness) {
+    return problem.buildJavaHarness(userCode, cases);
+  }
+  if (languageId === 'javascript') {
+    return `${userCode}
+const __cases = ${JSON.stringify(cases.map((c) => ({ id: c.id, args: c.args, expected: c.expected })))};
+for (const c of __cases) {
+  const res = ${problem.jsEntry}(...c.args);
+  const ok = ${problem.normalizeOrder ? 'Array.isArray(res) && JSON.stringify([...res].sort((a,b)=>a-b)) === JSON.stringify([...c.expected].sort((a,b)=>a-b))' : 'JSON.stringify(res) === JSON.stringify(c.expected)'};
+  console.log('__PT_RES__:' + c.id + ':' + (ok ? 1 : 0) + ':' + JSON.stringify(res));
+}`;
+  }
+  return userCode;
+}
+
+/**
+ * Parses structured __PT_RES__:<id>:<0|1>:<actual> stdout lines into UI test case results.
+ */
+function evaluateHarnessOutput({ stdout = '', stderr = '', cases, engine, durationMs }) {
+  const rawLines = stdout.split(/\r?\n/);
+  const userLogs = [];
+  const parsedMap = new Map();
+
+  for (const line of rawLines) {
+    const markerIdx = line.indexOf('__PT_RES__:');
+    if (markerIdx !== -1) {
+      const prefix = line.slice(0, markerIdx).trim();
+      if (prefix) userLogs.push(prefix);
+
+      const rest = line.slice(markerIdx + '__PT_RES__:'.length);
+      const firstColon = rest.indexOf(':');
+      const secondColon = rest.indexOf(':', firstColon + 1);
+      if (firstColon !== -1 && secondColon !== -1) {
+        const id = Number(rest.slice(0, firstColon));
+        const ok = rest.slice(firstColon + 1, secondColon) === '1';
+        const actual = rest.slice(secondColon + 1);
+        parsedMap.set(id, { ok, actual });
+      }
+    } else if (line.trim() !== '') {
+      userLogs.push(line);
+    }
+  }
+
+  const evaluated = cases.map((c) => {
+    const res = parsedMap.get(c.id);
+    return {
+      id: c.id,
+      inputDisplay: c.inputDisplay,
+      expectedDisplay: c.expectedDisplay,
+      actualDisplay: res ? res.actual : stderr || 'No output',
+      passed: Boolean(res?.ok),
+      isHidden: c.isHidden,
+    };
+  });
+
+  const passedCount = evaluated.filter((r) => r.passed).length;
+
+  return {
+    status: passedCount === cases.length ? 'Accepted' : 'Wrong Answer',
+    passedCount,
+    totalCount: cases.length,
+    runtimeLabel: typeof durationMs === 'number' ? `${durationMs} ms` : undefined,
+    stdout: userLogs.join('\n'),
+    stderr,
+    results: evaluated,
+    engine,
+  };
 }
 
 /**
@@ -30,7 +117,7 @@ function runJavaScriptInWorker(problem, userCode, cases, timeoutMs = 2500) {
         };
 
         try {
-          const fnFactory = new Function(userCode + '; return typeof ' + entryName + ' === "function" ? ' + entryName + ' : null;');
+          const fnFactory = new Function(userCode + '\\n; return typeof ' + entryName + ' === "function" ? ' + entryName + ' : null;');
           const userFn = fnFactory();
           if (typeof userFn !== 'function') {
             self.postMessage({ compileError: 'Function "' + entryName + '" was not found. Please keep the starter function signature.' });
@@ -163,7 +250,57 @@ function runJavaScriptInWorker(problem, userCode, cases, timeoutMs = 2500) {
 }
 
 /**
- * Executes code via the Piston v2 API (for C++, Python, Java, or JS when configured).
+ * Executes Python, C++, or Java code via Codapi (keyless cloud sandbox with CORS).
+ */
+async function executeWithCodapi(problem, languageId, userCode, cases) {
+  const sandbox = CODAPI_SANDBOX_MAP[languageId];
+  if (!sandbox) {
+    throw new Error(`Unsupported Codapi language: ${languageId}`);
+  }
+
+  const wrappedSource = buildWrappedSource(problem, languageId, userCode, cases);
+
+  const response = await fetch(CODAPI_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sandbox,
+      command: 'run',
+      files: { '': wrappedSource },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(
+      `Codapi returned HTTP ${response.status}: ${errText || response.statusText}`
+    );
+  }
+
+  const data = await response.json();
+
+  if (!data.ok && !data.stdout?.includes('__PT_RES__:')) {
+    return {
+      status: 'Compilation / Runtime Error',
+      passedCount: 0,
+      totalCount: cases.length,
+      results: [],
+      error: data.stderr || data.stdout || 'Execution failed.',
+      engine: 'Codapi Cloud Sandbox',
+    };
+  }
+
+  return evaluateHarnessOutput({
+    stdout: data.stdout || '',
+    stderr: data.stderr || '',
+    cases,
+    engine: 'Codapi Cloud Sandbox',
+    durationMs: data.duration,
+  });
+}
+
+/**
+ * Executes code via a configured Piston v2 API instance (VITE_PISTON_API_URL).
  */
 async function executeWithPiston(problem, languageId, userCode, cases) {
   const langMeta = SUPPORTED_LANGUAGES.find((l) => l.id === languageId);
@@ -171,23 +308,7 @@ async function executeWithPiston(problem, languageId, userCode, cases) {
     throw new Error(`Unsupported language: ${languageId}`);
   }
 
-  let wrappedSource = userCode;
-  if (languageId === 'python' && problem.buildPythonHarness) {
-    wrappedSource = problem.buildPythonHarness(userCode, cases);
-  } else if (languageId === 'cpp' && problem.buildCppHarness) {
-    wrappedSource = problem.buildCppHarness(userCode, cases);
-  } else if (languageId === 'java' && problem.buildJavaHarness) {
-    wrappedSource = problem.buildJavaHarness(userCode, cases);
-  } else if (languageId === 'javascript') {
-    wrappedSource = `${userCode}
-const __cases = ${JSON.stringify(cases.map((c) => ({ id: c.id, args: c.args, expected: c.expected })))};
-for (const c of __cases) {
-  const res = ${problem.jsEntry}(...c.args);
-  const ok = ${problem.normalizeOrder ? 'Array.isArray(res) && JSON.stringify([...res].sort((a,b)=>a-b)) === JSON.stringify([...c.expected].sort((a,b)=>a-b))' : 'JSON.stringify(res) === JSON.stringify(c.expected)'};
-  console.log('__PT_RES__:' + c.id + ':' + (ok ? 1 : 0) + ':' + JSON.stringify(res));
-}`;
-  }
-
+  const wrappedSource = buildWrappedSource(problem, languageId, userCode, cases);
   const fileName =
     languageId === 'java'
       ? 'Main.java'
@@ -197,7 +318,7 @@ for (const c of __cases) {
       ? 'main.py'
       : 'index.js';
 
-  const response = await fetch(PISTON_ENDPOINT, {
+  const response = await fetch(CUSTOM_PISTON_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -209,13 +330,9 @@ for (const c of __cases) {
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
-    const err = new Error(
-      response.status === 401
-        ? 'Public Piston API requires whitelisting or a self-hosted Piston URL (VITE_PISTON_API_URL).'
-        : `Piston API returned HTTP ${response.status}: ${errText || response.statusText}`
+    throw new Error(
+      `Piston API returned HTTP ${response.status}: ${errText || response.statusText}`
     );
-    err.statusCode = response.status;
-    throw err;
   }
 
   const data = await response.json();
@@ -243,49 +360,12 @@ for (const c of __cases) {
     };
   }
 
-  const rawLines = (run.stdout || '').split(/\r?\n/);
-  const userLogs = [];
-  const parsedMap = new Map();
-
-  for (const line of rawLines) {
-    if (line.startsWith('__PT_RES__:')) {
-      const rest = line.slice('__PT_RES__:'.length);
-      const firstColon = rest.indexOf(':');
-      const secondColon = rest.indexOf(':', firstColon + 1);
-      if (firstColon !== -1 && secondColon !== -1) {
-        const id = Number(rest.slice(0, firstColon));
-        const ok = rest.slice(firstColon + 1, secondColon) === '1';
-        const actual = rest.slice(secondColon + 1);
-        parsedMap.set(id, { ok, actual });
-      }
-    } else if (line.trim() !== '') {
-      userLogs.push(line);
-    }
-  }
-
-  const evaluated = cases.map((c) => {
-    const res = parsedMap.get(c.id);
-    return {
-      id: c.id,
-      inputDisplay: c.inputDisplay,
-      expectedDisplay: c.expectedDisplay,
-      actualDisplay: res ? res.actual : run.stderr || 'No output',
-      passed: Boolean(res?.ok),
-      isHidden: c.isHidden,
-    };
-  });
-
-  const passedCount = evaluated.filter((r) => r.passed).length;
-
-  return {
-    status: passedCount === cases.length ? 'Accepted' : 'Wrong Answer',
-    passedCount,
-    totalCount: cases.length,
-    stdout: userLogs.join('\n'),
+  return evaluateHarnessOutput({
+    stdout: run.stdout || '',
     stderr: run.stderr || '',
-    results: evaluated,
+    cases,
     engine: 'Piston API',
-  };
+  });
 }
 
 /**
@@ -297,28 +377,43 @@ export async function executePracticeCode({ problem, language, code, mode = 'run
       ? problem.testCases
       : problem.testCases.filter((tc) => !tc.isHidden);
 
-  // If custom Piston endpoint is configured, try Piston first for all languages;
-  // otherwise run JavaScript directly in-browser and call Piston for C++/Python/Java.
-  const hasCustomPiston = Boolean(import.meta.env.VITE_PISTON_API_URL);
-
-  if (language === 'javascript' && !hasCustomPiston) {
+  if (language === 'javascript' && !CUSTOM_PISTON_ENDPOINT) {
     return runJavaScriptInWorker(problem, code, cases);
   }
 
-  try {
-    return await executeWithPiston(problem, language, code, cases);
-  } catch (err) {
-    if (language === 'javascript') {
-      return runJavaScriptInWorker(problem, code, cases);
+  if (CUSTOM_PISTON_ENDPOINT) {
+    try {
+      return await executeWithPiston(problem, language, code, cases);
+    } catch (pistonErr) {
+      if (language === 'javascript') {
+        return runJavaScriptInWorker(problem, code, cases);
+      }
+      // Fall back to Codapi if custom Piston endpoint is unreachable
+      try {
+        return await executeWithCodapi(problem, language, code, cases);
+      } catch {
+        return {
+          status: 'Execution Unavailable',
+          passedCount: 0,
+          totalCount: cases.length,
+          results: [],
+          error: pistonErr.message,
+          engine: 'Piston API',
+        };
+      }
     }
+  }
 
+  try {
+    return await executeWithCodapi(problem, language, code, cases);
+  } catch (err) {
     return {
       status: 'Execution Unavailable',
       passedCount: 0,
       totalCount: cases.length,
       results: [],
-      error: `${err.message} Switch language to JavaScript for instant in-browser execution, or set VITE_PISTON_API_URL in .env to your Piston instance.`,
-      engine: 'Piston API',
+      error: `${err.message} You can switch to JavaScript for instant offline execution.`,
+      engine: 'Codapi Cloud Sandbox',
     };
   }
 }

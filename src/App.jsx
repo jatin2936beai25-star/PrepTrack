@@ -47,11 +47,10 @@ function App() {
           <Route path="/aptitude" element={<AptitudeTracker />} />
           <Route path="/aptitude/:sectionId" element={<AptitudeSectionDetail />} />
 
-          {/* External Coding Platform Hubs (Coming Soon) */}
+          {/* External Coding Platform Hubs */}
           <Route path="/platforms/:platformId" element={<PlatformPage />} />
           <Route path="/leetcode" element={<PlatformPage directId="leetcode" />} />
           <Route path="/codeforces" element={<PlatformPage directId="codeforces" />} />
-          <Route path="/geeksforgeeks" element={<PlatformPage directId="geeksforgeeks" />} />
 
           <Route path="*" element={<NotFound />} />
         </Route>

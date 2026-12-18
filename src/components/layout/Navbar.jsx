@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { streak as initialStreak } from '../../data/sampleData';
@@ -8,24 +8,6 @@ import './Navbar.css';
 function Navbar() {
   const { user } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const navigate = useNavigate();
-  const [searchQuery, setSearchQuery] = useState('');
-
-  const [greeting, setGreeting] = useState({ text: 'Good day', icon: '👋' });
-
-  useEffect(() => {
-    const hour = new Date().getHours();
-    if (hour < 12) setGreeting({ text: 'Good morning', icon: '☀️' });
-    else if (hour < 18) setGreeting({ text: 'Good afternoon', icon: '👋' });
-    else setGreeting({ text: 'Good evening', icon: '🌙' });
-  }, []);
-
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      navigate(`/dsa?q=${encodeURIComponent(searchQuery.trim())}`);
-    }
-  };
 
   const userInitials = (user?.name || 'Student')
     .split(' ')
@@ -45,29 +27,8 @@ function Navbar() {
         </Link>
       </div>
 
-      {/* Center: Enterprise Global Search Control */}
-      <div className="navbar-center">
-        <form onSubmit={handleSearchSubmit} className="navbar-search-form">
-          <span className="navbar-search-icon">🔍</span>
-          <input
-            type="text"
-            className="navbar-search-input"
-            placeholder="Search problems, patterns, topics... (Press '/' to search)"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-          <kbd className="navbar-search-kbd">⌘K</kbd>
-        </form>
-      </div>
-
       {/* Right: Actions, Streak Flame & Profile Pill */}
       <nav className="navbar-actions" aria-label="User actions">
-        {/* Dynamic Greeting Tag */}
-        <div className="navbar-greeting-pill" title={greeting.text}>
-          <span>{greeting.icon}</span>
-          <span className="navbar-greeting-text">{greeting.text}</span>
-        </div>
-
         {/* Theme Mode Toggle */}
         <button
           type="button"

@@ -29,7 +29,6 @@ const ROUTE_NAMES = {
   platforms: 'Coding Websites',
   leetcode: 'LeetCode',
   codeforces: 'Codeforces',
-  geeksforgeeks: 'GeeksforGeeks',
 };
 
 function Breadcrumbs() {

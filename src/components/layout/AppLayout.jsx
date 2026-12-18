@@ -1,11 +1,15 @@
 import React from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from './Navbar';
 import Sidebar from './Sidebar';
 import Breadcrumbs from '../common/Breadcrumbs';
 import './AppLayout.css';
 
 function AppLayout() {
+  const location = useLocation();
+  const isIdeRoute =
+    location.pathname.startsWith('/practice/') && location.pathname !== '/practice';
+
   return (
     <div className="app-layout">
       <Navbar />
@@ -14,8 +18,12 @@ function AppLayout() {
         <Sidebar />
 
         <div className="app-main-wrapper">
-          <main className="app-main" id="main-content" aria-label="Main content">
-            <Breadcrumbs />
+          <main
+            className={`app-main ${isIdeRoute ? 'app-main-ide' : ''}`}
+            id="main-content"
+            aria-label="Main content"
+          >
+            {!isIdeRoute && <Breadcrumbs />}
             <Outlet />
           </main>
         </div>

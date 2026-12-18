@@ -5,6 +5,67 @@ export const SUPPORTED_LANGUAGES = [
   { id: 'java', label: 'Java', pistonLang: 'java', pistonVersion: '15.0.2', monacoLang: 'java' },
 ];
 
+const CPP_HEADERS = `#include <iostream>
+#include <vector>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <map>
+#include <set>
+#include <stack>
+#include <queue>
+#include <deque>
+#include <algorithm>
+#include <climits>
+#include <cmath>
+#include <numeric>
+#include <sstream>
+using namespace std;`;
+
+function wrapPythonCases(userCode, cases, callExpr, checkExpr = 'res == c["expected"]') {
+  const serializedCases = JSON.stringify(
+    cases.map((c) => ({ id: c.id, args: c.args, expected: c.expected }))
+  );
+  return `${userCode}
+
+import json
+sol = Solution()
+cases = json.loads(${JSON.stringify(serializedCases)})
+for c in cases:
+    try:
+        res = ${callExpr}
+        ok = bool(${checkExpr})
+        print(f"\\n__PT_RES__:{c['id']}:{1 if ok else 0}:{json.dumps(res)}", flush=True)
+    except Exception as e:
+        print(f"\\n__PT_RES__:{c['id']}:0:RuntimeError: {e}", flush=True)
+`;
+}
+
+function wrapCppMain(userCode, caseBlocks) {
+  return `${CPP_HEADERS}
+
+${userCode}
+
+int main() {
+    Solution sol;
+    ${caseBlocks}
+    return 0;
+}`;
+}
+
+function wrapJavaMain(userCode, caseBlocks) {
+  return `import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        Solution sol = new Solution();
+        ${caseBlocks}
+    }
+}
+
+${userCode}`;
+}
+
 export const practiceProblems = [
   {
     id: 'two-sum',
@@ -77,31 +138,21 @@ public:
     ],
     jsEntry: 'twoSum',
     normalizeOrder: true,
-    buildPythonHarness: (userCode, cases) => `${userCode}
-
-import json
-sol = Solution()
-cases = ${JSON.stringify(cases.map((c) => ({ id: c.id, args: c.args, expected: c.expected })))}
-for c in cases:
-    res = sol.twoSum(list(c["args"][0]), c["args"][1])
-    ok = sorted(res) == sorted(c["expected"]) if isinstance(res, list) else False
-    print(f"__PT_RES__:{c['id']}:{1 if ok else 0}:{json.dumps(res)}")
-`,
-    buildCppHarness: (userCode, cases) => `#include <iostream>
-#include <vector>
-#include <unordered_map>
-#include <algorithm>
-using namespace std;
-
-${userCode}
-
-int main() {
-    Solution sol;
-    ${cases
-      .map((c, idx) => {
-        const arr = `{${c.args[0].join(', ')}}`;
-        const exp = `{${c.expected.join(', ')}}`;
-        return `{
+    buildPythonHarness: (userCode, cases) =>
+      wrapPythonCases(
+        userCode,
+        cases,
+        'sol.twoSum(list(c["args"][0]), c["args"][1])',
+        'isinstance(res, list) and sorted(res) == sorted(c["expected"])'
+      ),
+    buildCppHarness: (userCode, cases) =>
+      wrapCppMain(
+        userCode,
+        cases
+          .map((c) => {
+            const arr = `{${c.args[0].join(', ')}}`;
+            const exp = `{${c.expected.join(', ')}}`;
+            return `{
         vector<int> nums = ${arr};
         vector<int> res = sol.twoSum(nums, ${c.args[1]});
         vector<int> got = res;
@@ -109,38 +160,38 @@ int main() {
         sort(got.begin(), got.end());
         sort(exp.begin(), exp.end());
         bool ok = (got == exp);
-        cout << "__PT_RES__:${c.id}:" << (ok ? 1 : 0) << ":[";
+        cout << "\\n__PT_RES__:${c.id}:" << (ok ? 1 : 0) << ":[";
         for (size_t i = 0; i < res.size(); i++) cout << res[i] << (i + 1 < res.size() ? "," : "");
         cout << "]" << endl;
     }`;
-      })
-      .join('\n    ')}
-    return 0;
-}`,
-    buildJavaHarness: (userCode, cases) => `import java.util.*;
-
-${userCode}
-
-public class Main {
-    public static void main(String[] args) {
-        Solution sol = new Solution();
-        ${cases
+          })
+          .join('\n    ')
+      ),
+    buildJavaHarness: (userCode, cases) =>
+      wrapJavaMain(
+        userCode,
+        cases
           .map((c) => {
             const arr = `new int[]{${c.args[0].join(', ')}}`;
             const exp = `new int[]{${c.expected.join(', ')}}`;
-            return `{
+            return `try {
             int[] res = sol.twoSum(${arr}, ${c.args[1]});
-            int[] got = res.clone();
-            int[] exp = ${exp};
-            Arrays.sort(got);
-            Arrays.sort(exp);
-            boolean ok = Arrays.equals(got, exp);
-            System.out.println("__PT_RES__:${c.id}:" + (ok ? 1 : 0) + ":" + Arrays.toString(res).replace(" ", ""));
+            if (res == null) {
+                System.out.println("\\n__PT_RES__:${c.id}:0:null");
+            } else {
+                int[] got = res.clone();
+                int[] exp = ${exp};
+                Arrays.sort(got);
+                Arrays.sort(exp);
+                boolean ok = Arrays.equals(got, exp);
+                System.out.println("\\n__PT_RES__:${c.id}:" + (ok ? 1 : 0) + ":" + Arrays.toString(res).replace(" ", ""));
+            }
+        } catch (Exception e) {
+            System.out.println("\\n__PT_RES__:${c.id}:0:RuntimeException: " + e.getMessage());
         }`;
           })
-          .join('\n        ')}
-    }
-}`,
+          .join('\n        ')
+      ),
   },
 
   {
@@ -203,54 +254,36 @@ public:
       { id: 4, inputDisplay: 's = "([{}])"', expectedDisplay: 'true', args: ['([{}])'], expected: true, isHidden: true },
     ],
     jsEntry: 'isValid',
-    buildPythonHarness: (userCode, cases) => `${userCode}
-
-import json
-sol = Solution()
-cases = ${JSON.stringify(cases.map((c) => ({ id: c.id, args: c.args, expected: c.expected })))}
-for c in cases:
-    res = sol.isValid(c["args"][0])
-    ok = (res == c["expected"])
-    print(f"__PT_RES__:{c['id']}:{1 if ok else 0}:{json.dumps(res)}")
-`,
-    buildCppHarness: (userCode, cases) => `#include <iostream>
-#include <string>
-#include <stack>
-using namespace std;
-
-${userCode}
-
-int main() {
-    Solution sol;
-    ${cases
-      .map(
-        (c) => `{
-        bool res = sol.isValid("${c.args[0]}");
-        bool ok = (res == ${c.expected ? 'true' : 'false'});
-        cout << "__PT_RES__:${c.id}:" << (ok ? 1 : 0) << ":" << (res ? "true" : "false") << endl;
-    }`
-      )
-      .join('\n    ')}
-    return 0;
-}`,
-    buildJavaHarness: (userCode, cases) => `import java.util.*;
-
-${userCode}
-
-public class Main {
-    public static void main(String[] args) {
-        Solution sol = new Solution();
-        ${cases
+    buildPythonHarness: (userCode, cases) =>
+      wrapPythonCases(userCode, cases, 'sol.isValid(c["args"][0])'),
+    buildCppHarness: (userCode, cases) =>
+      wrapCppMain(
+        userCode,
+        cases
           .map(
             (c) => `{
+        bool res = sol.isValid("${c.args[0]}");
+        bool ok = (res == ${c.expected ? 'true' : 'false'});
+        cout << "\\n__PT_RES__:${c.id}:" << (ok ? 1 : 0) << ":" << (res ? "true" : "false") << endl;
+    }`
+          )
+          .join('\n    ')
+      ),
+    buildJavaHarness: (userCode, cases) =>
+      wrapJavaMain(
+        userCode,
+        cases
+          .map(
+            (c) => `try {
             boolean res = sol.isValid("${c.args[0]}");
             boolean ok = (res == ${c.expected ? 'true' : 'false'});
-            System.out.println("__PT_RES__:${c.id}:" + (ok ? 1 : 0) + ":" + res);
+            System.out.println("\\n__PT_RES__:${c.id}:" + (ok ? 1 : 0) + ":" + res);
+        } catch (Exception e) {
+            System.out.println("\\n__PT_RES__:${c.id}:0:RuntimeException: " + e.getMessage());
         }`
           )
-          .join('\n        ')}
-    }
-}`,
+          .join('\n        ')
+      ),
   },
 
   {
@@ -320,56 +353,37 @@ public:
       { id: 4, inputDisplay: 'prices = [1, 2]', expectedDisplay: '1', args: [[1, 2]], expected: 1, isHidden: true },
     ],
     jsEntry: 'maxProfit',
-    buildPythonHarness: (userCode, cases) => `${userCode}
-
-import json
-sol = Solution()
-cases = ${JSON.stringify(cases.map((c) => ({ id: c.id, args: c.args, expected: c.expected })))}
-for c in cases:
-    res = sol.maxProfit(list(c["args"][0]))
-    ok = (res == c["expected"])
-    print(f"__PT_RES__:{c['id']}:{1 if ok else 0}:{json.dumps(res)}")
-`,
-    buildCppHarness: (userCode, cases) => `#include <iostream>
-#include <vector>
-#include <climits>
-#include <algorithm>
-using namespace std;
-
-${userCode}
-
-int main() {
-    Solution sol;
-    ${cases
-      .map(
-        (c) => `{
+    buildPythonHarness: (userCode, cases) =>
+      wrapPythonCases(userCode, cases, 'sol.maxProfit(list(c["args"][0]))'),
+    buildCppHarness: (userCode, cases) =>
+      wrapCppMain(
+        userCode,
+        cases
+          .map(
+            (c) => `{
         vector<int> prices = {${c.args[0].join(', ')}};
         int res = sol.maxProfit(prices);
         bool ok = (res == ${c.expected});
-        cout << "__PT_RES__:${c.id}:" << (ok ? 1 : 0) << ":" << res << endl;
+        cout << "\\n__PT_RES__:${c.id}:" << (ok ? 1 : 0) << ":" << res << endl;
     }`
-      )
-      .join('\n    ')}
-    return 0;
-}`,
-    buildJavaHarness: (userCode, cases) => `import java.util.*;
-
-${userCode}
-
-public class Main {
-    public static void main(String[] args) {
-        Solution sol = new Solution();
-        ${cases
+          )
+          .join('\n    ')
+      ),
+    buildJavaHarness: (userCode, cases) =>
+      wrapJavaMain(
+        userCode,
+        cases
           .map(
-            (c) => `{
+            (c) => `try {
             int res = sol.maxProfit(new int[]{${c.args[0].join(', ')}});
             boolean ok = (res == ${c.expected});
-            System.out.println("__PT_RES__:${c.id}:" + (ok ? 1 : 0) + ":" + res);
+            System.out.println("\\n__PT_RES__:${c.id}:" + (ok ? 1 : 0) + ":" + res);
+        } catch (Exception e) {
+            System.out.println("\\n__PT_RES__:${c.id}:0:RuntimeException: " + e.getMessage());
         }`
           )
-          .join('\n        ')}
-    }
-}`,
+          .join('\n        ')
+      ),
   },
 
   {
@@ -439,55 +453,37 @@ public:
       { id: 4, inputDisplay: 'nums = [-3, -2, -5]', expectedDisplay: '-2', args: [[-3, -2, -5]], expected: -2, isHidden: true },
     ],
     jsEntry: 'maxSubArray',
-    buildPythonHarness: (userCode, cases) => `${userCode}
-
-import json
-sol = Solution()
-cases = ${JSON.stringify(cases.map((c) => ({ id: c.id, args: c.args, expected: c.expected })))}
-for c in cases:
-    res = sol.maxSubArray(list(c["args"][0]))
-    ok = (res == c["expected"])
-    print(f"__PT_RES__:{c['id']}:{1 if ok else 0}:{json.dumps(res)}")
-`,
-    buildCppHarness: (userCode, cases) => `#include <iostream>
-#include <vector>
-#include <algorithm>
-using namespace std;
-
-${userCode}
-
-int main() {
-    Solution sol;
-    ${cases
-      .map(
-        (c) => `{
+    buildPythonHarness: (userCode, cases) =>
+      wrapPythonCases(userCode, cases, 'sol.maxSubArray(list(c["args"][0]))'),
+    buildCppHarness: (userCode, cases) =>
+      wrapCppMain(
+        userCode,
+        cases
+          .map(
+            (c) => `{
         vector<int> nums = {${c.args[0].join(', ')}};
         int res = sol.maxSubArray(nums);
         bool ok = (res == ${c.expected});
-        cout << "__PT_RES__:${c.id}:" << (ok ? 1 : 0) << ":" << res << endl;
+        cout << "\\n__PT_RES__:${c.id}:" << (ok ? 1 : 0) << ":" << res << endl;
     }`
-      )
-      .join('\n    ')}
-    return 0;
-}`,
-    buildJavaHarness: (userCode, cases) => `import java.util.*;
-
-${userCode}
-
-public class Main {
-    public static void main(String[] args) {
-        Solution sol = new Solution();
-        ${cases
+          )
+          .join('\n    ')
+      ),
+    buildJavaHarness: (userCode, cases) =>
+      wrapJavaMain(
+        userCode,
+        cases
           .map(
-            (c) => `{
+            (c) => `try {
             int res = sol.maxSubArray(new int[]{${c.args[0].join(', ')}});
             boolean ok = (res == ${c.expected});
-            System.out.println("__PT_RES__:${c.id}:" + (ok ? 1 : 0) + ":" + res);
+            System.out.println("\\n__PT_RES__:${c.id}:" + (ok ? 1 : 0) + ":" + res);
+        } catch (Exception e) {
+            System.out.println("\\n__PT_RES__:${c.id}:0:RuntimeException: " + e.getMessage());
         }`
           )
-          .join('\n        ')}
-    }
-}`,
+          .join('\n        ')
+      ),
   },
 
   {
@@ -560,53 +556,36 @@ public:
       { id: 4, inputDisplay: 'nums = [1, 3, 5, 7, 9], target = 1', expectedDisplay: '0', args: [[1, 3, 5, 7, 9], 1], expected: 0, isHidden: true },
     ],
     jsEntry: 'search',
-    buildPythonHarness: (userCode, cases) => `${userCode}
-
-import json
-sol = Solution()
-cases = ${JSON.stringify(cases.map((c) => ({ id: c.id, args: c.args, expected: c.expected })))}
-for c in cases:
-    res = sol.search(list(c["args"][0]), c["args"][1])
-    ok = (res == c["expected"])
-    print(f"__PT_RES__:{c['id']}:{1 if ok else 0}:{json.dumps(res)}")
-`,
-    buildCppHarness: (userCode, cases) => `#include <iostream>
-#include <vector>
-using namespace std;
-
-${userCode}
-
-int main() {
-    Solution sol;
-    ${cases
-      .map(
-        (c) => `{
+    buildPythonHarness: (userCode, cases) =>
+      wrapPythonCases(userCode, cases, 'sol.search(list(c["args"][0]), c["args"][1])'),
+    buildCppHarness: (userCode, cases) =>
+      wrapCppMain(
+        userCode,
+        cases
+          .map(
+            (c) => `{
         vector<int> nums = {${c.args[0].join(', ')}};
         int res = sol.search(nums, ${c.args[1]});
         bool ok = (res == ${c.expected});
-        cout << "__PT_RES__:${c.id}:" << (ok ? 1 : 0) << ":" << res << endl;
+        cout << "\\n__PT_RES__:${c.id}:" << (ok ? 1 : 0) << ":" << res << endl;
     }`
-      )
-      .join('\n    ')}
-    return 0;
-}`,
-    buildJavaHarness: (userCode, cases) => `import java.util.*;
-
-${userCode}
-
-public class Main {
-    public static void main(String[] args) {
-        Solution sol = new Solution();
-        ${cases
+          )
+          .join('\n    ')
+      ),
+    buildJavaHarness: (userCode, cases) =>
+      wrapJavaMain(
+        userCode,
+        cases
           .map(
-            (c) => `{
+            (c) => `try {
             int res = sol.search(new int[]{${c.args[0].join(', ')}}, ${c.args[1]});
             boolean ok = (res == ${c.expected});
-            System.out.println("__PT_RES__:${c.id}:" + (ok ? 1 : 0) + ":" + res);
+            System.out.println("\\n__PT_RES__:${c.id}:" + (ok ? 1 : 0) + ":" + res);
+        } catch (Exception e) {
+            System.out.println("\\n__PT_RES__:${c.id}:0:RuntimeException: " + e.getMessage());
         }`
           )
-          .join('\n        ')}
-    }
-}`,
+          .join('\n        ')
+      ),
   },
 ];
